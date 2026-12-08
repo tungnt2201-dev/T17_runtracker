@@ -16,6 +16,7 @@ function open({ title, message = '', body, okLabel = 'Đồng ý', wide = false,
     wrap.className = 'modal show ui-dialog';
     wrap.innerHTML = `<div class="sheet ui-dialog-sheet${wide ? ' wide' : ''}${cls ? ' ' + cls : ''}" role="dialog" aria-modal="true"><div class="sheet-head"><h2>${esc(title)}</h2>${message ? `<div class="meta">${esc(message)}</div>` : ''}</div><form class="sheet-body">${body}<div class="ui-dialog-error" hidden></div><div class="sheetactions"><button type="button" data-ui-cancel>Huỷ</button><button type="submit" class="primary">${esc(okLabel)}</button></div></form></div>`;
     document.body.appendChild(wrap);
+    if (root.T17DateInput) root.T17DateInput.upgrade(wrap); // ô ngày dd/mm/yyyy trước khi đặt con trỏ
     const form = wrap.querySelector('form'), err = wrap.querySelector('.ui-dialog-error');
     const done = v => { document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
@@ -59,7 +60,16 @@ function uiDates({ title, message, suggestions = [], okLabel = 'Copy' } = {}) {
       const draw = () => { host.innerHTML = chips.size ? [...chips].sort().map(d => `<span class="ui-chip">${esc(d.split('-').reverse().join('/'))}<button type="button" data-del="${d}" title="Bỏ">×</button></span>`).join('') : '<span class="ui-muted">Chưa chọn ngày nào.</span>'; host.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { chips.delete(b.dataset.del); draw(); }); };
       const last = () => [...chips].sort().pop() || suggestions[0];
       f.querySelector('[data-add]').onclick = () => { if (q(f, 'pick').value) { chips.add(q(f, 'pick').value); draw(); } };
-      q(f, 'pick').addEventListener('change', () => { if (q(f, 'pick').value) { chips.add(q(f, 'pick').value); draw(); } });
+      // Gõ tay: chỉ nhận khi gõ xong một ngày hợp lệ; sửa lại trong cùng lần gõ thì THAY ngày vừa thêm (không sinh thêm chip).
+      let typed = null; const txt = q(f, 'pick')._t17Text;
+      if (txt) txt.addEventListener('blur', () => { typed = null; });
+      if (txt) txt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); txt.blur(); txt.focus(); } }); // Enter = chốt ngày, không bấm Copy
+      q(f, 'pick').addEventListener('change', () => {
+        const v = q(f, 'pick').value; if (!v) return;
+        const typing = txt && document.activeElement === txt;
+        if (typing && typed && typed !== v && !suggestions.includes(typed)) chips.delete(typed);
+        const isNew = !chips.has(v); chips.add(v); typed = typing && isNew ? v : (typing ? typed : null); draw();
+      });
       f.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const base = last(); if (!base) return; const d = new Date(base + 'T00:00:00'); d.setDate(d.getDate() + +b.dataset.step); chips.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); draw(); });
       draw();
     },

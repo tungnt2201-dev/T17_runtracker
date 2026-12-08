@@ -277,7 +277,7 @@ function fitBatchEsc(x){return escapeHtml(String(x??''))}
 function fitBatchStatsRender(rows){
  const linked=rows.filter(x=>x.kind==='linked').length,standalone=rows.filter(x=>x.kind==='unlinked').length,skipped=rows.filter(x=>x.kind==='skipped').length,errors=rows.filter(x=>x.kind==='error').length;
  fitBatchStats.innerHTML=[['Ghép kế hoạch',linked],['Thẻ FIT riêng',standalone],['Trùng / bỏ qua',skipped],['Lỗi',errors]].map(([k,v])=>`<div class="fit-batch-stat"><span>${k}</span><strong>${v}</strong></div>`).join('');
- fitBatchRows.innerHTML=rows.map(r=>`<tr><td><span class="filename">${fitBatchEsc(r.name)}</span><small>${fitBatchEsc(r.innerName||'')}</small></td><td>${fitBatchEsc(r.date||'—')}</td><td>${r.fit?`${fitRound((r.fit.distanceM||0)/1000,3)} km · ${fitClock(r.fit.durationSec)}`:'—'}</td><td><span class="status ${fitBatchEsc(r.kind||'skipped')}">${fitBatchEsc(({linked:'Đã ghép',unlinked:'Thẻ FIT riêng',skipped:'Bỏ qua',error:'Lỗi'})[r.kind]||'Đang đọc')}</span><small>${fitBatchEsc(r.message||'')}</small></td></tr>`).join('');
+ fitBatchRows.innerHTML=rows.map(r=>`<tr><td><span class="filename">${fitBatchEsc(r.name)}</span><small>${fitBatchEsc(r.innerName||'')}</small></td><td>${fitBatchEsc(r.date?T17Core.formatDmy(r.date)||r.date:'—')}</td><td>${r.fit?`${fitRound((r.fit.distanceM||0)/1000,3)} km · ${fitClock(r.fit.durationSec)}`:'—'}</td><td><span class="status ${fitBatchEsc(r.kind||'skipped')}">${fitBatchEsc(({linked:'Đã ghép',unlinked:'Thẻ FIT riêng',skipped:'Bỏ qua',error:'Lỗi'})[r.kind]||'Đang đọc')}</span><small>${fitBatchEsc(r.message||'')}</small></td></tr>`).join('');
 }
 async function fitDecodeEntries(files){
  const good=[],bad=[];

@@ -29,6 +29,7 @@ const MODULES = [
   'src/lib/xlsx.js',
   'src/lib/fit-decoder.js',
   'src/platform/platform.js',
+  'src/app/date-input.js',
   'src/app/dialogs.js',
   'src/app/app.js',
   'src/app/fit-ui.js',

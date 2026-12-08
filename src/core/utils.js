@@ -97,7 +97,37 @@ function storageAdvice(usage) {
   if ((+u.snapshotChars || 0) > 0) tips.push(`bản dự phòng tự động trong trình duyệt chiếm ${mb(u.snapshotChars)} MB (sẽ tự xoá khi cần chỗ)`);
   return { level, text: `${level === 'full' ? '⚠ Bộ nhớ trình duyệt GẦN ĐẦY' : 'Bộ nhớ trình duyệt sắp đầy'}: đã dùng ${mb(chars)} / ${mb(LS_LIMIT_CHARS)} MB. Hãy Sao lưu JSON ngay, rồi ${tips.join('; hoặc ')}.` };
 }
-const api = { LS_LIMIT_CHARS, LS_WARN_CHARS, storageAdvice, DAYS, cleanDescription, genId, hasWorkoutContent, norm, ymd, isYmd, excelYmd, pace, parseDurationInput, formatDurationClock, samePlanRecord, numVN, paceToSec, secToPace, clamp, stepEstimate, flattenStructuredSegments, segmentHeight, parseYmdLocal, addDaysYmd, mondayYmd, isoWeekNumber, blankDay, deepClone, stepTargetsText, stepText, smartNum, descriptionOf, totalsOf };
+/* ---------- ngày dạng dd/mm/yyyy (ô nhập ngày dùng chung) ---------- */
+/** "2026-12-09" → "09/12/2026"; giá trị sai → ''. */
+function formatDmy(v) { return isYmd(v) ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : ''; }
+/** "9/12/2026", "09-12-2026", "09.12.2026", "09122026" → "2026-12-09". Chỉ nhận năm ĐỦ 4 chữ số (1900–2200) và ngày có thật; còn lại → ''. */
+function parseDmy(text) {
+  const t = String(text ?? '').trim(); let d, m, y;
+  let r = /^(\d{1,2})[\/.\-\s](\d{1,2})[\/.\-\s](\d{4})$/.exec(t);
+  if (r) [, d, m, y] = r; else if ((r = /^(\d{2})(\d{2})(\d{4})$/.exec(t))) [, d, m, y] = r; else return '';
+  const D = +d, M = +m, Y = +y; if (Y < 1900 || Y > 2200 || M < 1 || M > 12 || D < 1) return '';
+  if (D > new Date(Date.UTC(Y, M, 0)).getUTCDate()) return '';
+  return `${Y}-${String(M).padStart(2, '0')}-${String(D).padStart(2, '0')}`;
+}
+/** Định dạng dần khi gõ: chỉ giữ số, tự chèn "/" sau ngày và tháng (dd/mm/yyyy), phần thừa dồn sang ô sau, tối đa 10 ký tự. */
+function maskDmy(raw) {
+  const src = String(raw ?? '').replace(/[.\-\s]/g, '/').replace(/[^\d/]/g, '');
+  const max = [2, 2, 4]; const parts = ['', '', '']; let k = 0; let typedSlash = false;
+  for (const ch of src) {
+    if (k > 2) break;
+    if (ch === '/') { if (parts[k].length && k < 2) { if (parts[k].length === 1) parts[k] = '0' + parts[k]; k++; typedSlash = true; } continue; }
+    typedSlash = false;
+    if (parts[k].length >= max[k]) { k++; if (k > 2) break; }
+    parts[k] += ch;
+  }
+  let out = parts[0];
+  if (k >= 1 || parts[1]) out += '/' + parts[1];
+  if (k >= 2 || parts[2]) out += '/' + parts[2];
+  if (!typedSlash) out = out.replace(/\/+$/, '');
+  return out.slice(0, 10);
+}
+
+const api = { LS_LIMIT_CHARS, LS_WARN_CHARS, storageAdvice, DAYS, cleanDescription, genId, hasWorkoutContent, norm, ymd, isYmd, formatDmy, parseDmy, maskDmy, excelYmd, pace, parseDurationInput, formatDurationClock, samePlanRecord, numVN, paceToSec, secToPace, clamp, stepEstimate, flattenStructuredSegments, segmentHeight, parseYmdLocal, addDaysYmd, mondayYmd, isoWeekNumber, blankDay, deepClone, stepTargetsText, stepText, smartNum, descriptionOf, totalsOf };
 root.T17Core = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -20,6 +20,11 @@ const isDesktop = typeof root.Neutralino !== 'undefined' && typeof root.NL_PORT 
 
 let dataDir = '', backupDir = '', usersDir = '';
 let pendingJson = null, pendingId = null, writing = null, timer = null; const lastBackupDay = {};
+let inflight = null;           // {json,id} đang ghi dở — giữ lại để cất tạm nếu mất kết nối
+let exiting = false, recovering = false, lastPingAt = 0;
+const cfg = { nativeTimeoutMs: 20000, pingTimeoutMs: 5000 }; // lệnh native không phản hồi quá lâu → coi là mất kết nối, không chờ mãi
+const IDLE_CHECK_MS = 60000;      // yên lặng lâu hơn thế này thì kiểm tra kết nối khi người dùng quay lại
+const RECOVER_KEY = 't17-recover-v1', RECONNECT_KEY = 't17-reconnects';
 let index = U.emptyIndex();
 let onError = msg => console.error(msg);
 const status = { mode: isDesktop ? 'desktop' : 'web', dataDir: '', lastSavedAt: null, lastError: '', loadedFrom: '' };
@@ -99,10 +104,21 @@ async function init(opts = {}) {
     await Neutralino.init();
     dataDir = await pickDataDir(); backupDir = join(dataDir, 'backups'); usersDir = join(dataDir, 'users');
     status.dataDir = dataDir;
-    Neutralino.events.on('windowClose', async () => { try { await flush(); } finally { Neutralino.app.exit(); } });
+    Neutralino.events.on('windowClose', async () => { exiting = true; try { await withTimeout(flush(), cfg.nativeTimeoutMs, 'đóng app'); } catch (e) { stashUnsaved(); } finally { Neutralino.app.exit(); } });
+    startWatchdog();
   }
   index = await loadIndex();
-  return loadUserData(index.activeUserId);
+  const data = await loadUserData(index.activeUserId);
+  if (!isDesktop) return data;
+  // Dữ liệu cất tạm lần trước (mất kết nối giữa chừng) → ghi lại ra file; nếu là người dùng đang chọn thì dùng luôn.
+  const st = takeStash();
+  if (!st) return data;
+  let parsed = null; try { parsed = root.T17Legacy.parseJsonText(st.json); } catch (e) { parsed = null; }
+  if (!parsed) { clearStash(); return data; }
+  pendingJson = st.json; pendingId = st.id; status.recoveredAt = st.at;
+  await drain(); if (pendingJson == null) clearStash(); // ghi hỏng thì giữ bản cất tạm, lần sau thử lại
+  onError('Đã khôi phục thay đổi chưa kịp lưu (lúc ' + String(st.at).replace('T', ' ').slice(0, 16) + ') sau khi app tự kết nối lại.');
+  return st.id === index.activeUserId ? parsed : data;
 }
 
 async function rotateBackups(json, id) {
@@ -117,15 +133,72 @@ async function rotateBackups(json, id) {
   for (const f of files.slice(0, Math.max(0, files.length - BACKUP_KEEP))) { try { await Neutralino.filesystem.remove(join(backupDir, f)); } catch (e) { /* ignore */ } }
 }
 
+/** Lệnh native có hạn chờ: Neutralino KHÔNG tự kết nối lại khi WebSocket rớt (máy ngủ, để lâu) — mọi lệnh sau đó
+ *  sẽ chờ mãi. Hết hạn → báo lỗi để vòng ghi không kẹt, rồi chuyển sang khôi phục kết nối. */
+function withTimeout(promise, ms, label) {
+  let t; const guard = new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`Lõi ứng dụng không phản hồi (${label})`), { code: 'T17_TIMEOUT' })), ms); });
+  return Promise.race([promise, guard]).finally(() => clearTimeout(t));
+}
+/** Cất dữ liệu CHƯA ghi xong vào localStorage của WebView để lần nạp sau ghi lại ra file. */
+function stashUnsaved() {
+  const item = pendingJson != null ? { id: pendingId, json: pendingJson } : inflight;
+  if (!item) return false;
+  try { root.localStorage.setItem(RECOVER_KEY, JSON.stringify({ id: item.id, json: item.json, at: new Date().toISOString() })); return true; } catch (e) { return false; }
+}
+function takeStash() {
+  let raw = null; try { raw = root.localStorage.getItem(RECOVER_KEY); } catch (e) { return null; }
+  if (!raw) return null;
+  try { const o = JSON.parse(raw); if (o && typeof o.json === 'string' && o.id) return o; } catch (e) { /* hỏng → bỏ */ }
+  try { root.localStorage.removeItem(RECOVER_KEY); } catch (e) { /* ignore */ }
+  return null;
+}
+function clearStash() { try { root.localStorage.removeItem(RECOVER_KEY); } catch (e) { /* ignore */ } }
+/** Mất kết nối với lõi exe → cất dữ liệu chưa lưu, nạp lại trang (Neutralino giữ token trong sessionStorage nên kết nối lại được).
+ *  Chặn vòng lặp: tối đa 3 lần / 5 phút, quá thì chỉ báo người dùng đóng-mở lại app. */
+function recover(reason) {
+  if (!isDesktop || exiting || recovering) return false;
+  recovering = true; const saved = stashUnsaved();
+  let hist = []; try { hist = JSON.parse(root.sessionStorage.getItem(RECONNECT_KEY) || '[]').filter(t => Date.now() - t < 5 * 60000); } catch (e) { hist = []; }
+  status.lastError = 'Mất kết nối với lõi ứng dụng (' + reason + ')';
+  if (hist.length >= 3) { recovering = false; onError('Mất kết nối với lõi ứng dụng và không tự kết nối lại được. ' + (saved ? 'Thay đổi chưa lưu đã được cất tạm — ' : '') + 'hãy đóng rồi mở lại T17 RunTracker.'); return false; }
+  hist.push(Date.now()); try { root.sessionStorage.setItem(RECONNECT_KEY, JSON.stringify(hist)); } catch (e) { /* ignore */ }
+  try { const b = root.document && root.document.createElement('div'); if (b) { b.className = 't17-reconnect'; b.textContent = 'Đang kết nối lại với ứng dụng…'; root.document.body.appendChild(b); } } catch (e) { /* ignore */ }
+  setTimeout(() => api._reload(), 700);
+  return true;
+}
+/** Kiểm tra kết nối (nhẹ). Không trả lời trong 5 giây → khôi phục. */
+async function ping(reason = 'ping') {
+  if (!isDesktop || exiting || recovering) return true;
+  lastPingAt = Date.now();
+  try { await withTimeout(Neutralino.os.getPath('documents'), cfg.pingTimeoutMs, 'ping'); return true; }
+  catch (e) { if (e && e.code === 'T17_TIMEOUT') { recover(reason); return false; } return true; } // lỗi khác (không phải treo) thì bỏ qua
+}
+function startWatchdog() {
+  try { Neutralino.events.on('serverOffline', () => recover('serverOffline')); } catch (e) { /* ignore */ }
+  // Không dùng bộ đếm chạy nền (để máy nghỉ yên khi không dùng): kiểm tra khi người dùng QUAY LẠI —
+  // cửa sổ hiện lại / được focus / lần bấm-gõ đầu tiên sau ≥ 60 giây yên lặng.
+  const wake = () => { if (root.document && root.document.visibilityState === 'hidden') return; if (Date.now() - lastPingAt > IDLE_CHECK_MS) ping('wake'); };
+  try { root.document.addEventListener('visibilitychange', wake); root.addEventListener('focus', wake); root.addEventListener('pointerdown', wake, true); root.addEventListener('keydown', wake, true); } catch (e) { /* ignore */ }
+  lastPingAt = Date.now();
+}
+
 async function writeNow() {
   if (pendingJson == null) return;
-  const json = pendingJson, id = pendingId; pendingJson = null;
-  const dataPath = pathOf(id), tmp = dataPath + '.tmp';
-  if (id !== U.MAIN_ID) await ensureDir(usersDir);
-  await Neutralino.filesystem.writeFile(tmp, json);
-  await Neutralino.filesystem.copy(tmp, dataPath, { overwrite: true, recursive: false, skip: false });
-  await Neutralino.filesystem.remove(tmp);
-  try { await rotateBackups(json, id); } catch (e) { console.warn('backup rotate', e); }
+  const json = pendingJson, id = pendingId; pendingJson = null; inflight = { json, id };
+  const dataPath = pathOf(id), tmp = dataPath + '.tmp', T = cfg.nativeTimeoutMs;
+  try {
+    if (id !== U.MAIN_ID) await withTimeout(ensureDir(usersDir), T, 'tạo thư mục');
+    await withTimeout(Neutralino.filesystem.writeFile(tmp, json), T, 'ghi file');
+    await withTimeout(Neutralino.filesystem.copy(tmp, dataPath, { overwrite: true, recursive: false, skip: false }), T, 'chép file');
+    await withTimeout(Neutralino.filesystem.remove(tmp), T, 'xoá file tạm');
+  } catch (e) {
+    if (pendingJson == null) { pendingJson = json; pendingId = id; } // giữ lại để lần sau ghi tiếp
+    inflight = null;
+    if (e && e.code === 'T17_TIMEOUT') recover('ghi file');
+    throw e;
+  }
+  inflight = null;
+  try { await withTimeout(rotateBackups(json, id), T, 'sao lưu'); } catch (e) { console.warn('backup rotate', e); }
   status.lastSavedAt = new Date().toISOString(); status.lastError = '';
 }
 function drain() {
@@ -220,5 +293,5 @@ async function openDataFolder() {
   else await Neutralino.os.open('file://' + dataDir);
 }
 
-root.T17Platform = { storageUsage, dropSnapshots, isDesktop, init, save, flush, snapshot, saveFile, openDataFolder, status, listUsers, activeUserId, activeUser, switchUser, createUser, renameUser, removeUser };
+const api = root.T17Platform = { _reload: () => root.location.reload(), _cfg: cfg, ping, recover, storageUsage, dropSnapshots, isDesktop, init, save, flush, snapshot, saveFile, openDataFolder, status, listUsers, activeUserId, activeUser, switchUser, createUser, renameUser, removeUser };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

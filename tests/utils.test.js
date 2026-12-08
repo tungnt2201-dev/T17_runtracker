@@ -54,3 +54,17 @@ test('storageAdvice: dưới 4 MB không cảnh báo; gần đầy gợi ý exe 
   assert.equal(w.level, 'warn'); assert.match(w.text, /4,0 \/ 5,0 MB/); assert.match(w.text, /\.exe/); assert.match(w.text, /ảnh bài tập.*1,1 MB/); assert.match(w.text, /FIT.*1,9 MB/);
   assert.equal(C.storageAdvice({ chars: 5_100_000 }).level, 'full');
 });
+
+test('ngày dd/mm/yyyy: formatDmy / parseDmy / maskDmy', () => {
+  assert.equal(C.formatDmy('2026-12-09'), '09/12/2026'); assert.equal(C.formatDmy(''), ''); assert.equal(C.formatDmy('09/12/2026'), '');
+  assert.equal(C.parseDmy('09/12/2026'), '2026-12-09'); assert.equal(C.parseDmy('9/12/2026'), '2026-12-09');
+  assert.equal(C.parseDmy('09-12-2026'), '2026-12-09'); assert.equal(C.parseDmy('09.12.2026'), '2026-12-09'); assert.equal(C.parseDmy('09122026'), '2026-12-09');
+  for (const bad of ['12/09/2', '12/09/20', '12/09/202', '12/09/0202', '31/02/2026', '29/02/2027', '00/01/2026', '01/13/2026', '', 'abc']) assert.equal(C.parseDmy(bad), '', bad);
+  assert.equal(C.parseDmy('29/02/2028'), '2028-02-29');
+  // gõ dần từng phím: chỉ khi đủ 4 chữ số năm mới thành ngày hợp lệ (đúng MỘT lần)
+  let txt = '', valid = [];
+  for (const ch of '12092026') { txt = C.maskDmy(txt + ch); const v = C.parseDmy(txt); if (v) valid.push(v); }
+  assert.equal(txt, '12/09/2026'); assert.deepEqual(valid, ['2026-09-12']);
+  assert.equal(C.maskDmy('9/'), '09/'); assert.equal(C.maskDmy('12/9/'), '12/09/'); assert.equal(C.maskDmy('12/09/20261'), '12/09/2026');
+  assert.equal(C.maskDmy('ab12x0'), '12/0');
+});

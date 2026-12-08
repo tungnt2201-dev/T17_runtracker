@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.6.2 — 2026-12-08 (Ngày dd/mm/yyyy, cuộn lịch mượt, chống đơ khi để lâu)
+
+Gói: `261208_T17_runtracker_v2.6.2.zip`. **Định dạng dữ liệu không đổi.**
+
+- **Ô nhập ngày dùng chung, luôn dd/mm/yyyy** (`src/app/date-input.js`) cho MỌI ô ngày (tạo bài, thư viện, copy, giao bài fitness, nhập FIT, hồ sơ, số đo cơ thể, so sánh mốc A/B, Training Log). Gõ số liên tục là tự chèn “/” (`12092026` → `12/09/2026`); nút 📅 mở lịch chọn ngày; ↑/↓ tăng/giảm 1 ngày; ô đỏ khi ngày không có thật. Mã cũ vẫn đọc/ghi `yyyy-mm-dd` như trước.
+- **Sửa lỗi hộp “Copy” sinh ngày rác** (09/12/0002, 09/12/0020, 09/12/0202…): ô ngày gốc phát sự kiện ở mỗi phím gõ năm; nay chỉ nhận khi gõ xong ngày hợp lệ (năm đủ 4 chữ số). Sửa lại trong cùng lần gõ thì THAY ngày vừa thêm; Enter chỉ chốt ngày, không bấm Copy.
+- Bảng nhập FIT hàng loạt hiển thị ngày dd/mm/yyyy (trước là yyyy-mm-dd).
+- **Cuộn lịch**: cuộn LÊN được về các tuần trước (trước chỉ tải thêm phía dưới — phải bấm nút ‹ trên thanh công cụ); lăn chuột lên khi đang ở đầu lịch cũng nạp tuần trước. Tải thêm không còn nhảy/giật (giữ nguyên tuần đang nhìn, không vẽ lại trước rồi mới đặt lại vị trí). Lịch là một cửa sổ tối đa 12 tuần — cuộn xa bao nhiêu cũng không nặng dần. Bấm “Xem tổng quan” một tuần không còn kéo lịch về đầu.
+- **Chống đơ khi để app lâu không dùng (bản exe)**: lõi Neutralino không tự kết nối lại khi kết nối nội bộ bị rớt (máy ngủ, để lâu) → mọi lệnh ghi file chờ mãi. Nay: lệnh ghi có hạn chờ 20 giây; khi người dùng quay lại (cửa sổ hiện lại / focus / lần bấm-gõ đầu sau ≥ 60 giây) app kiểm tra kết nối; mất kết nối → cất tạm thay đổi chưa lưu, hiện “Đang kết nối lại…” và tự nạp lại; lần nạp sau ghi bù ra file và báo “Đã khôi phục thay đổi chưa kịp lưu”. Chặn vòng lặp: tối đa 3 lần / 5 phút. Không dùng bộ đếm chạy nền.
+- Lõi: `T17Core.formatDmy / parseDmy / maskDmy`. Test: +6 (ngày, hộp Copy, cửa sổ lịch, mất kết nối exe). Đã thử trên Chromium thật và exe Linux (`npm run e2e:exe` đạt; `npm run compat`, `npm run perf` đạt).
+
 ## 2.6.1 — 2026-11-10 (Ghép hoạt động đã tập vào buổi fitness kế hoạch)
 
 Gói: `261110_T17_runtracker_v2.6.1.zip`. Định dạng dữ liệu không đổi (dùng lại `actual` + `actual.fitness` + `actual.fitImport` sẵn có).

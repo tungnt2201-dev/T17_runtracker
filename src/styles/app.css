@@ -312,3 +312,14 @@ button{font:inherit}button,.btn{border:0;cursor:pointer}.file-picker-input{posit
 .fx-exc[draggable="true"]{cursor:grab}
 body.fx-dragging-ex #libraryModal,body.fx-dragging-ex #libraryModal *{pointer-events:none!important}
 body.fx-dragging-ex #libraryModal{opacity:.15;transition:opacity .15s}
+.t17-reconnect{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;background:#1f3b63;color:#fff;padding:10px 18px;border-radius:10px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+/* v2.6.2: ô ngày dd/mm/yyyy dùng chung (src/app/date-input.js) */
+.t17-date{position:relative;display:inline-flex;align-items:center;vertical-align:middle;max-width:100%}
+.field .t17-date,.log-field .t17-date{display:flex;width:100%}
+.t17-date .t17-date-text{width:9.2em;min-width:0;font-variant-numeric:tabular-nums}
+.field .t17-date .t17-date-text,.log-field .t17-date .t17-date-text{flex:1;width:100%}
+.t17-date .t17-date-text.invalid{border-color:#e85050!important;background:#fff7f7!important}
+.t17-date .t17-date-pick{position:absolute;right:3px;top:50%;transform:translateY(-50%);height:24px!important;width:26px;padding:0!important;border:0!important;background:transparent!important;cursor:pointer;font-size:14px;line-height:1;opacity:.75}
+.t17-date .t17-date-pick:hover{opacity:1}
+.t17-date .t17-date-text{padding-right:30px!important}
+.t17-date .t17-date-native{position:absolute!important;left:0;bottom:0;width:1px!important;height:1px!important;min-width:0!important;padding:0!important;margin:0!important;border:0!important;opacity:0;pointer-events:none}
