@@ -36,7 +36,7 @@ function applyRaw(raw) {
   closeOpenModals();
   editingKey = null; builderEditing = null; builderState = null; visibleWeekCount = 6;
   if (root.T17BodyCharts) root.T17BodyCharts.reset();
-  switchView('calendar'); currentWeek = findCurrentWeek(); render(); refreshViews();
+  switchView('calendar'); currentWeek = findCurrentWeek(); navigateCalendar(); refreshViews();
   return report;
 }
 async function switchTo(id) {

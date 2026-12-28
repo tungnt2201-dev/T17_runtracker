@@ -1,5 +1,42 @@
 # Changelog
 
+## 2.6.3 — 2026-12-28 (Sửa triệt để: ngày dd/mm/yyyy ở mọi nơi + cuộn lịch về tuần trước)
+
+Gói: `261228_T17_runtracker_v2.6.3.zip`. **Định dạng dữ liệu không đổi** (JSON/Excel/FIT/tên file vẫn `yyyy-mm-dd`; chỉ đổi phần hiển thị và tương tác).
+
+### Lỗi 1 — ngày tháng
+- Nguyên nhân còn sót sau 2.6.2:
+  - Nút 📅 vẫn mở **bảng lịch của hệ điều hành** (`showPicker()` của `<input type="date">`): trên Windows đặt vùng English (United States) bảng này theo kiểu Mỹ.
+  - `fmtDate` (app.js) và giờ nhập FIT (fit-ui.js) dựa vào `toLocaleDateString / toLocaleString('vi-VN')` — máy/WebView thiếu dữ liệu vi-VN sẽ ra `mm/dd/yyyy`.
+  - Hồ sơ / Calo hiện “số đo 2026-12-28” (`src/core/energy.js`, `weightFrom`).
+  - Gõ ngày sai (31/04/2027) chỉ tô đỏ nhưng **vẫn giữ ngày cũ** trong ô ẩn → bấm Lưu có thể lưu nhầm ngày trước đó.
+- Sửa:
+  - `src/app/date-input.js` có **bảng lịch tự vẽ tiếng Việt** (Tháng mm/yyyy, tuần T2→CN, «‹ › » đổi tháng/năm, “Hôm nay dd/mm/yyyy”, tôn trọng min/max, Esc đóng, Alt+↓ mở) — không còn dùng bảng lịch của hệ điều hành.
+  - Ngày gõ sai hoặc gõ dở → viền đỏ + `setCustomValidity` **chặn gửi form** cho tới khi sửa đúng (không âm thầm lưu ngày cũ).
+  - `fmtDate` tự ghép dd/mm/yyyy; thêm `T17Core.formatDmyTime`.
+  - Mọi phép tính ngày chỉ dùng số y/m/d giờ địa phương → không lệch ngày theo múi giờ (đã thử buổi FIT 23:30 ngày 31/12/2026 +07 khi máy đặt múi giờ New York).
+
+### Lỗi 2 — cuộn lịch về các tuần trước
+- Nguyên nhân (app.js, v2.6.2):
+  1. Mở app / Hôm nay / mọi lần `render()` đặt tuần hiện tại ở **đỉnh** vùng cuộn (`scrollTop = 0`, không có tuần nào phía trên). Lăn lên tại đỉnh thì trình duyệt không cuộn; trình xử lý `wheel` gọi `shiftCalendar(-1)` → nạp 4 tuần vào DOM rồi `calRestore()` giữ nguyên nội dung đang nhìn → **nấc lăn bị nuốt, người dùng thấy lịch đứng im**.
+  2. Trình xử lý `scroll` nạp tuần trước ngay khi `scrollTop < 320` **giữa lúc trình duyệt đang cuộn mượt** (WebView2/Edge bật smooth scrolling); việc ghi `scrollTop` của `calRestore()` cắt ngang hoạt ảnh cuộn → giật, “kẹt”.
+  3. `render()` thường (sau khi tạo/sửa/xoá/nhập FIT) đặt lại cửa sổ về tuần đang chọn → nhảy về tuần đó.
+- Sửa:
+  - Điều hướng (mở app, ‹ › Hôm nay, đổi người dùng, khôi phục) nạp sẵn **4 tuần trước** tuần chọn và cuộn tới tuần chọn → lăn lên được ngay.
+  - Nạp thêm 4 tuần **sau khi cuộn dừng** (120 ms) khi còn cách mép < 1,5 màn hình.
+  - Lăn chuột / bàn di **khi đã chạm mép**: nạp rồi áp luôn phần lăn đó (`preventDefault` chỉ ở đúng lúc này; bỏ qua nếu phần tử con còn tự cuộn được).
+  - DOM tối đa 16 tuần liên tiếp; neo vị trí theo `data-week-mon` (không theo chỉ số tuần).
+  - Mọi `render()` khác GIỮ cửa sổ và tuần đang nhìn; chuyển tab Log/Analytics rồi quay lại cũng giữ chỗ.
+  - Dải **▲ / ▼** đầu–cuối lịch bấm được (dự phòng).
+
+### Kiểm thử
+- `npm test`: 158/158 (sửa 1 test cũ giả định `render()` nhảy về tuần chọn → `navigateCalendar()`). `npm run compat`: mọi ô đạt. `npm run perf`: đạt. `npm run e2e:exe` (exe Neutralino Linux): đạt.
+- **Mới: `npm run qa:browser`** (`scripts/qa-browser.js`, Playwright + Chromium thật, cần cài playwright riêng): 103/103 mục đạt ở hai cấu hình **vi-VN/Asia/Ho_Chi_Minh** và **en-US/America/New_York + smooth scrolling**:
+  - con lăn thật trên thẻ bài / vùng trống / thanh tuần; 20 vòng lên–xuống không khoá, không trùng/sót tuần, DOM ≤ 16 tuần; lăn 160 nấc về 36 tuần trước;
+  - lăn ở đúng mép trên có chuyển động; bàn di; sửa bài ở tuần cũ giữ chỗ; “Xem tổng quan”; ‹ › Hôm nay; dải ▲; đổi người dùng; nhập 2 FIT;
+  - ô ngày: 24/01/2027, 29/02/2028 hợp lệ, 29/02/2027 và 31/04/2027 bị từ chối; hộp Copy gõ từng phím ra đúng 1 ngày; quét 12 màn hình/hộp thoại không còn `mm/dd/yyyy` hay `yyyy-mm-dd`; sao lưu JSON giữ nguyên ngày.
+- **Chưa kiểm trên Windows thật / WebView2 thật** (đổi vùng Windows English (US) ↔ Vietnamese); Edge/WebView2 dùng cùng nhân Chromium với bản đã thử.
+
 ## 2.6.2 — 2026-12-08 (Ngày dd/mm/yyyy, cuộn lịch mượt, chống đơ khi để lâu)
 
 Gói: `261208_T17_runtracker_v2.6.2.zip`. **Định dạng dữ liệu không đổi.**

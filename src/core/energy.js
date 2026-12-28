@@ -52,6 +52,8 @@ const settingsOf = profile => normalizeSettings(profile?.energy) || normalizeSet
 /** Bản ghi chỉ số cơ thể gần nhất VÀO HOẶC TRƯỚC `date` có trường `key`. */
 const PLAUSIBLE = { weightKg: [20, 300], bodyFatPct: [2, 70], bmrKcal: [500, 5000] }; // ngoài khoảng → bỏ qua số đo (không đoán)
 /** Chỉ mục số đo (v2.5.1, hiệu năng): mỗi chỉ số một mảng [mốc 'ngày giờ', giá trị, ngày] đã sắp xếp → tìm nhị phân. */
+/** yyyy-mm-dd → dd/mm/yyyy (chỉ để hiển thị). */
+const dmy = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : String(d || '');
 function prepareBody(list) {
   const series = {};
   for (const key of Object.keys(PLAUSIBLE)) { const [lo, hi] = PLAUSIBLE[key]; const a = [];
@@ -80,7 +82,7 @@ function inputsAt(profile, bodyMetrics, date) {
   const w = bodyAt(bodyMetrics, date, 'weightKg'); let wp = num(p.weightKg); if (wp != null && (wp < 20 || wp > 300)) wp = null;
   const h = num(p.heightCm);
   return {
-    weightKg: w ? w.value : wp, weightFrom: w ? `số đo ${w.date}` : (wp ? 'hồ sơ' : ''),
+    weightKg: w ? w.value : wp, weightFrom: w ? `số đo ${dmy(w.date)}` : (wp ? 'hồ sơ' : ''),
     bodyFatPct: bodyAt(bodyMetrics, date, 'bodyFatPct')?.value ?? null,
     bmrMeasured: bodyAt(bodyMetrics, date, 'bmrKcal')?.value ?? null,
     heightCm: h && h >= 100 && h <= 250 ? h : null,

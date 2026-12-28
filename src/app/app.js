@@ -29,7 +29,8 @@ function checkStorage(){const u=T17Platform.storageUsage?T17Platform.storageUsag
 function resolveRef(ref){if(!ref)return null;const cur=db.weeks[ref.wi]?.days?.[ref.di]?.workouts?.[ref.ii];if(cur&&(!ref.id||cur.id===ref.id))return ref;if(!ref.id)return null;for(let wi=0;wi<db.weeks.length;wi++)for(let di=0;di<db.weeks[wi].days.length;di++){const ii=(db.weeks[wi].days[di].workouts||[]).findIndex(x=>x.id===ref.id);if(ii>=0)return{wi,di,ii,id:ref.id}}return null}
 function toast(t){const x=$('toast');x.textContent=t;x.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>x.classList.remove('show'),2400)}
 function showSupport(kind,text){supportBox.className='support show '+kind;supportBox.textContent=text}
-function fmtDate(s,short=false){if(!s)return'';const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('vi-VN',short?{day:'2-digit',month:'2-digit'}:{day:'2-digit',month:'2-digit',year:'numeric'})}
+/** Ngày hiển thị: luôn dd/mm/yyyy (short: dd/mm) — tự ghép, không qua toLocaleDateString (máy thiếu dữ liệu vi-VN có thể ra mm/dd). */
+function fmtDate(s,short=false){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));if(!m)return s?String(s):'';return short?`${m[3]}/${m[2]}`:`${m[3]}/${m[2]}/${m[1]}`}
 function dayNum(s){return s?String(+s.slice(8,10)):''}
 function actualDurationLabel(minutes){const x=formatDurationClock(minutes);return x||'—'}
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -46,7 +47,7 @@ async function importExcel(file){
  let imported;try{imported=parseWorkbookRows(rows)}catch(err){if(bodyRes){saveDb();T17BodyUI.renderAll();return toast(`Chỉ số cơ thể: thêm ${bodyRes.added}${bodyRes.duplicates?` · trùng ${bodyRes.duplicates}`:''}`)}throw err}
  let added=0,duplicates=0,invalid=0;
  for(const w of imported){for(const src of w.days){if(!src.date){invalid++;continue}if(!hasWorkoutContent(src))continue;const target=ensureDate(src.date),dst=target.d;const dup=(dst.workouts||[]).some(it=>samePlanRecord(it,src));if(dup){duplicates++;continue}addWorkoutFromRecord(dst,src);added++}}
- db.weeks.sort((a,b)=>String(a.days?.[0]?.date||'').localeCompare(String(b.days?.[0]?.date||'')));saveDb();currentWeek=findCurrentWeek();visibleWeekCount=Math.max(6,visibleWeekCount);render();
+ db.weeks.sort((a,b)=>String(a.days?.[0]?.date||'').localeCompare(String(b.days?.[0]?.date||'')));saveDb();currentWeek=findCurrentWeek();navigateCalendar();
  toast(`Đã thêm ${added} bài mới${duplicates?` · ${duplicates} bài trùng được bỏ qua`:''}${invalid?` · ${invalid} dòng thiếu ngày`:''}${bodyRes?` · chỉ số cơ thể: thêm ${bodyRes.added}${bodyRes.duplicates?`, trùng ${bodyRes.duplicates}`:''}`:''}`);
 }
 function findCurrentWeek(){const today=ymd(new Date());let idx=db.weeks.findIndex(w=>w.days.some(d=>d.date===today));if(idx>=0)return idx;idx=db.weeks.findIndex(w=>w.days.some(d=>d.date>=today));return idx>=0?idx:Math.max(0,db.weeks.length-1)}
@@ -320,12 +321,18 @@ function renderDayCard(d,wi,di){
  return `<section class="day-col ${isToday?'today ':''}${isWeekend?'weekend':''}" data-daycol-date="${escapeHtml(d.date)}"><div class="cell-datebar ${isToday?'today':''}"><div class="cell-date"><b>${dayNum(d.date)||'—'}</b><span>${fmtDate(d.date,true)}</span></div>${isToday?'<span class="today-pill">Hôm nay</span>':''}${window.T17EnergyUI?T17EnergyUI.dayLine(d.date):''}</div>${cardsHtml}${moreBtn}</section>`;
 }
 function ensureWeekByMonday(mon){let week=db.weeks.find(w=>w.days?.[0]?.date===mon);if(!week){week={label:String(isoWeekNumber(mon)),days:Array.from({length:7},(_,i)=>blankDay(addDaysYmd(mon,i),i))};db.weeks.push(week);db.weeks.sort((a,b)=>String(a.days?.[0]?.date||'').localeCompare(String(b.days?.[0]?.date||'')))}return db.weeks.findIndex(w=>w.days?.[0]?.date===mon)}
-/* v2.6.2: lịch là một "cửa sổ" tối đa CAL_MAX_WEEKS tuần, bắt đầu từ thứ Hai winStartMon (null = tuần đang chọn).
- * Cuộn xuống/lên chỉ dời cửa sổ (giữ nguyên chỗ đang nhìn), không vẽ dồn mãi → không nặng dần, không giật. */
-const CAL_MAX_WEEKS=12,CAL_STEP=4;let winStartMon=null,winMons=[];
+/* v2.6.3: lịch là một "cửa sổ" các tuần liên tiếp từ thứ Hai winStartMon, tối đa CAL_MAX_WEEKS tuần trong DOM.
+ * - Điều hướng (‹ › Hôm nay, mở app, đổi người dùng): cửa sổ = CAL_BEFORE tuần trước + tuần chọn + các tuần sau,
+ *   cuộn sao cho tuần chọn nằm trên cùng → lăn lên được ngay, không phải chờ nạp.
+ * - Mọi lần vẽ lại khác (tạo/sửa/xoá/nhập FIT…): GIỮ nguyên cửa sổ và tuần đang nhìn (neo theo thứ Hai của tuần).
+ * - Gần mép trên/dưới: nạp thêm CAL_STEP tuần sau khi cuộn dừng (không cắt ngang chuyển động cuộn);
+ *   lăn chuột khi đã chạm mép: nạp rồi cuộn tiếp ngay phần lăn đó (luôn thấy chuyển động). */
+const CAL_MAX_WEEKS=16,CAL_STEP=4,CAL_BEFORE=4,CAL_NAV_WEEKS=12;let winStartMon=null,winMons=[],calNavPending=false,calSavedAnchor=null;
 function weekMon(wi){return db.weeks[wi]?.days?.[0]?.date||''}
-function ensureVisibleWeeks(){if(!db.weeks.length){const mon=mondayYmd(ymd(new Date()));ensureWeekByMonday(mon);currentWeek=0}currentWeek=Math.max(0,Math.min(currentWeek,db.weeks.length-1));const curMon=weekMon(currentWeek)||mondayYmd(ymd(new Date()));const start=winStartMon||curMon;visibleWeekCount=Math.max(1,Math.min(CAL_MAX_WEEKS,visibleWeekCount));winMons=[];for(let i=0;i<visibleWeekCount;i++){const mon=addDaysYmd(start,i*7);ensureWeekByMonday(mon);winMons.push(mon)}currentWeek=db.weeks.findIndex(w=>w.days?.[0]?.date===curMon);if(currentWeek<0)currentWeek=0}
+function ensureVisibleWeeks(){if(!db.weeks.length){const mon=mondayYmd(ymd(new Date()));ensureWeekByMonday(mon);currentWeek=0}currentWeek=Math.max(0,Math.min(currentWeek,db.weeks.length-1));const curMon=weekMon(currentWeek)||mondayYmd(ymd(new Date()));if(!winStartMon){winStartMon=addDaysYmd(curMon,-CAL_BEFORE*7);visibleWeekCount=CAL_NAV_WEEKS}winStartMon=mondayYmd(winStartMon);visibleWeekCount=Math.max(1,Math.min(CAL_MAX_WEEKS,visibleWeekCount));winMons=[];for(let i=0;i<visibleWeekCount;i++){const mon=addDaysYmd(winStartMon,i*7);ensureWeekByMonday(mon);winMons.push(mon)}currentWeek=db.weeks.findIndex(w=>w.days?.[0]?.date===curMon);if(currentWeek<0)currentWeek=0}
 function pinWindow(){if(!winStartMon)winStartMon=winMons[0]||weekMon(currentWeek)}
+/** Về tuần đang chọn (currentWeek): đặt lại cửa sổ quanh tuần đó và cuộn tới nó. */
+function navigateCalendar(){winStartMon=null;calNavPending=true;render()}
 function updateWeekSummary(w){
  const m=$('metrics');m.innerHTML='';
  const dates=w.days.filter(d=>d.date);
@@ -350,7 +357,7 @@ function updateWeekSummary(w){
  [['Km KH',pkm.toFixed(2)],['Km thực tế',akm.toFixed(2)],['Phút KH',Math.round(pmin)],['Phút thực tế',Math.round(amin)],['HR TB',hr?Math.round(hr):'—'],['RPE TB',rpe?rpe.toFixed(1):'—'],['Lệch KH',warnings],['Không tập',skipped],['Quá hạn',overdue],['Pace TT',pace(akm,amin)||'—'],['Tải TT',Math.round(allItems.reduce((s,it)=>s+T17Load.actualLoad(it,db.profile).load,0))||'—'],['Tải KH',Math.round(allItems.filter(it=>!it.fitStandalone).reduce((s,it)=>s+T17Load.plannedLoad(it,db.profile),0))||'—']].forEach(([a,b])=>m.insertAdjacentHTML('beforeend',`<div class="sum-item"><span>${a}</span><b>${b}</b></div>`));
  if(window.T17EnergyUI)T17EnergyUI.renderWeek(w);
 }
-function render(opts={}){const cal=$('calendarWrap'),keep=opts.preserveScroll||opts.keepWindow,oldScroll=opts.preserveScroll?cal.scrollTop:0;if(!keep)winStartMon=null;ensureVisibleWeeks();const box=$('days'),heads=$('dayHeads'),frag=document.createDocumentFragment();heads.innerHTML=DAYS.map(x=>`<div class="day-head"><div><span class="dow">${x}</span></div></div>`).join('');currentWeek=Math.max(0,Math.min(currentWeek,db.weeks.length-1));updateWeekSummary(db.weeks[currentWeek]);const monIdx=new Map(db.weeks.map((w,i)=>[w.days?.[0]?.date,i]));frag.appendChild(Object.assign(document.createElement('div'),{className:'load-sentinel load-top',innerHTML:'Cuộn lên để xem <b>các tuần trước</b>'}));for(const mon of winMons){const wi=monIdx.get(mon);if(wi==null)continue;const w=db.weeks[wi],dates=w.days.filter(d=>d.date);const block=document.createElement('div');block.className='week-block';block.dataset.weekIndex=wi;block.innerHTML=`<div class="week-bar ${wi===currentWeek?'selected':''}"><strong>Tuần ${escapeHtml(w.label)}</strong><span class="week-range">${dates.length?`${fmtDate(dates[0].date)} – ${fmtDate(dates[dates.length-1].date)}`:''}</span><button type="button" data-select-week="${wi}">${wi===currentWeek?'Đang tổng hợp':'Xem tổng quan'}</button></div><div class="week-row">${w.days.map((d,di)=>renderDayCard(d,wi,di)).join('')}</div>`;frag.appendChild(block)}frag.appendChild(Object.assign(document.createElement('div'),{className:'load-sentinel',innerHTML:'Kéo xuống để tải thêm <b>4 tuần kế tiếp</b>'}));box.replaceChildren(frag);if(opts.preserveScroll)cal.scrollTop=oldScroll;
+function render(opts={}){const cal=$('calendarWrap'),nav=opts.navigate||calNavPending||!winStartMon;calNavPending=false;if(opts.navigate)winStartMon=null;const anchor=nav?null:(calAnchor()||calSavedAnchor);ensureVisibleWeeks();const box=$('days'),heads=$('dayHeads'),frag=document.createDocumentFragment();heads.innerHTML=DAYS.map(x=>`<div class="day-head"><div><span class="dow">${x}</span></div></div>`).join('');currentWeek=Math.max(0,Math.min(currentWeek,db.weeks.length-1));updateWeekSummary(db.weeks[currentWeek]);const monIdx=new Map(db.weeks.map((w,i)=>[w.days?.[0]?.date,i]));frag.appendChild(Object.assign(document.createElement('button'),{type:'button',className:'load-sentinel load-top',innerHTML:'▲ Lăn lên hoặc bấm để xem <b>4 tuần trước</b>'}));for(const mon of winMons){const wi=monIdx.get(mon);if(wi==null)continue;const w=db.weeks[wi],dates=w.days.filter(d=>d.date);const block=document.createElement('div');block.className='week-block';block.dataset.weekIndex=wi;block.dataset.weekMon=mon;block.innerHTML=`<div class="week-bar ${wi===currentWeek?'selected':''}"><strong>Tuần ${escapeHtml(w.label)}</strong><span class="week-range">${dates.length?`${fmtDate(dates[0].date)} – ${fmtDate(dates[dates.length-1].date)}`:''}</span><button type="button" data-select-week="${wi}">${wi===currentWeek?'Đang tổng hợp':'Xem tổng quan'}</button></div><div class="week-row">${w.days.map((d,di)=>renderDayCard(d,wi,di)).join('')}</div>`;frag.appendChild(block)}frag.appendChild(Object.assign(document.createElement('button'),{type:'button',className:'load-sentinel load-bottom',innerHTML:'▼ Lăn xuống hoặc bấm để xem <b>4 tuần kế tiếp</b>'}));box.replaceChildren(frag);const navMon=weekMon(currentWeek),place=()=>{if(cal.offsetParent===null){calSavedAnchor=nav?{mon:navMon,off:0}:(anchor||calSavedAnchor);return}if(nav)calScrollToMon(navMon);else calRestore(anchor)};place();
  box.querySelectorAll('[data-open-wi]').forEach(x=>x.addEventListener('click',e=>{if(e.target.closest('[data-menu-wi]')||e.target.closest('[data-edit-wi]')||e.target.closest('[data-del-wi]')||e.target.closest('[data-copy-wi]')||e.target.closest('[data-garmin-wi]')||e.target.closest('[data-fit-attach-wi]')||e.target.closest('[data-mobile-wi]'))return;openWorkout(+x.dataset.openWi,+x.dataset.openDi,+x.dataset.openIi)}));
  box.querySelectorAll('[data-menu-wi]').forEach(x=>x.onclick=e=>{e.stopPropagation();openWorkout(+x.dataset.menuWi,+x.dataset.menuDi,+x.dataset.menuIi)});
  box.querySelectorAll('[data-edit-wi]').forEach(x=>x.onclick=e=>{e.stopPropagation();const wi=+x.dataset.editWi,di=+x.dataset.editDi,ii=+x.dataset.editIi;const day=db.weeks[wi]?.days?.[di];if(!day)return;if(T17Fitness.isFitnessWorkout(day.workouts?.[ii]))return T17FitnessUI.openPlanEditor({wi,di,ii});openBuilder(day.date,{wi,di,ii})});
@@ -362,7 +369,7 @@ function render(opts={}){const cal=$('calendarWrap'),keep=opts.preserveScroll||o
  box.querySelectorAll('[data-fitness-date]').forEach(x=>x.onclick=e=>{e.stopPropagation();if(root_fit())root_fit().addToDay(x.dataset.fitnessDate)});
   box.querySelectorAll('[data-library-date]').forEach(x=>x.onclick=e=>{e.stopPropagation();openLibraryModal(x.dataset.libraryDate)});
  box.querySelectorAll('[data-select-week]').forEach(x=>x.onclick=()=>{const wi=+x.dataset.selectWeek;if(Number.isFinite(wi)){pinWindow();currentWeek=wi;render({preserveScroll:true})}});
- if(opts.preserveScroll&&cal.scrollTop!==oldScroll)cal.scrollTop=oldScroll}
+ place()}
 
 function actualSectionPlan(item){
  const st=item?.workoutStructure;if(!st)return[];const rows=[];let order=0;
@@ -489,7 +496,7 @@ function detachActualFromPlan(ref){
  return true;
 }
 $('detachActual').addEventListener('click',()=>{const r=resolveRef(editingKey);if(r)detachActualFromPlan({...r})});
-prevWeek.onclick=()=>{if(!db.weeks.length)ensureVisibleWeeks();if(currentWeek<=0){const mon=addDaysYmd(db.weeks[0].days[0].date,-7);currentWeek=ensureWeekByMonday(mon)}else currentWeek--;visibleWeekCount=6;render()};nextWeek.onclick=()=>{if(!db.weeks.length)ensureVisibleWeeks();if(currentWeek>=db.weeks.length-1){const mon=addDaysYmd(db.weeks[currentWeek].days[0].date,7);ensureWeekByMonday(mon)}currentWeek++;visibleWeekCount=6;render()};todayBtn.onclick=()=>{const mon=mondayYmd(ymd(new Date()));currentWeek=ensureWeekByMonday(mon);visibleWeekCount=6;render();$('calendarWrap').scrollTop=0};
+prevWeek.onclick=()=>{if(!db.weeks.length)ensureVisibleWeeks();if(currentWeek<=0){const mon=addDaysYmd(db.weeks[0].days[0].date,-7);currentWeek=ensureWeekByMonday(mon)}else currentWeek--;navigateCalendar()};nextWeek.onclick=()=>{if(!db.weeks.length)ensureVisibleWeeks();if(currentWeek>=db.weeks.length-1){const mon=addDaysYmd(db.weeks[currentWeek].days[0].date,7);ensureWeekByMonday(mon)}currentWeek++;navigateCalendar()};todayBtn.onclick=()=>{const mon=mondayYmd(ymd(new Date()));currentWeek=ensureWeekByMonday(mon);navigateCalendar()};
 function triggerImport(){try{importFile.value='';importFile.click()}catch(e){alert('Không mở được trình chọn file.') }}importBtn.onclick=triggerImport;
 importFile.addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;const old=importBtn.textContent;importBtn.disabled=true;importBtn.textContent='Đang đọc…';try{const rest=await T17FitnessImportUI.takeFitnessFiles([file]);if(rest.length)await importExcel(file)}catch(err){console.error(err);alert('Import Excel lỗi: '+(err.message||err))}finally{importBtn.disabled=false;importBtn.textContent=old;e.target.value=''}});
 function dateForExcel(s){if(!s)return'';const [y,m,d]=s.split('-');return `${d}/${m}/${y}`}
@@ -548,13 +555,13 @@ async function restoreFromData(data,sourceName=''){
  const emptyWarn=!countW(next)&&haveNow?`\n\n⚠ FILE KHÔNG CÓ BÀI TẬP NÀO, trong khi lịch hiện tại có ${haveNow} bài. Có thể file bị hỏng hoặc chọn nhầm.`:'';
  if(!confirm(`Khôi phục toàn bộ dữ liệu từ ${sourceName||'file'}?\n\nFile chứa: ${T17Legacy.describeReport(report)}.${emptyWarn}\n\nDữ liệu hiện tại của người dùng “${T17Platform.activeUser().name}” sẽ bị GHI ĐÈ (người dùng khác không bị ảnh hưởng). Nên bấm "Sao lưu toàn bộ" trước nếu chưa chắc.`))return false;
  let snap='';if(haveNow){try{snap=await T17Platform.snapshot(db,'khoi-phuc')}catch(e){console.warn('snapshot',e)}}
- db=next;saveDb();currentWeek=findCurrentWeek();render();refreshViews();toast('Đã khôi phục: '+T17Legacy.describeReport(report)+(snap?' · dữ liệu cũ được giữ một bản dự phòng':''));return true;
+ db=next;saveDb();currentWeek=findCurrentWeek();navigateCalendar();refreshViews();toast('Đã khôi phục: '+T17Legacy.describeReport(report)+(snap?' · dữ liệu cũ được giữ một bản dự phòng':''));return true;
 }
 /** Gộp thêm file "Xuất bài tập" (plan) hoặc "Training Log" (log, có kèm kết quả). Không xoá dữ liệu cũ. */
 function mergeExportData(data,kind){
  const days=T17Legacy.exportToDays(data);
  const res=T17Legacy.mergeDays(db,days,{withActual:kind==='log'});
- saveDb();currentWeek=findCurrentWeek();visibleWeekCount=Math.max(6,visibleWeekCount);render();refreshViews();
+ saveDb();currentWeek=findCurrentWeek();navigateCalendar();refreshViews();
  toast(`Đã thêm ${res.added} bài${res.actualsAttached?` · gắn ${res.actualsAttached} kết quả`:''}${res.duplicates?` · ${res.duplicates} bài trùng được bỏ qua`:''}${res.invalid?` · ${res.invalid} mục không hợp lệ`:''}`);
  return true;
 }
@@ -670,20 +677,34 @@ daysBox.addEventListener('drop',async e=>{
  }
 });
 
-function calAnchor(){const cal=$('calendarWrap'),top=cal.getBoundingClientRect().top;for(const b of $('days').querySelectorAll('.week-block')){const r=b.getBoundingClientRect();if(r.bottom>top+1)return{mon:weekMon(+b.dataset.weekIndex),off:r.top-top}}return null}
-function calRestore(a){if(!a)return;const cal=$('calendarWrap'),wi=db.weeks.findIndex(w=>w.days?.[0]?.date===a.mon),b=$('days').querySelector(`.week-block[data-week-index="${wi}"]`);if(!b)return;cal.scrollTop+=(b.getBoundingClientRect().top-cal.getBoundingClientRect().top)-a.off}
-/** Dời cửa sổ lịch: dir>0 thêm tuần phía dưới, dir<0 thêm tuần phía trên; giữ tuần đang nhìn đứng yên. */
-function shiftCalendar(dir){if(loadingMore)return false;loadingMore=true;try{const a=calAnchor();pinWindow();if(dir>0){visibleWeekCount+=CAL_STEP;if(visibleWeekCount>CAL_MAX_WEEKS){winStartMon=addDaysYmd(winStartMon,(visibleWeekCount-CAL_MAX_WEEKS)*7);visibleWeekCount=CAL_MAX_WEEKS}}else{winStartMon=addDaysYmd(winStartMon,-CAL_STEP*7);visibleWeekCount=Math.min(CAL_MAX_WEEKS,visibleWeekCount+CAL_STEP)}render({keepWindow:true});calRestore(a)}finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{loadingMore=false}))}return true}
-{let lastTop=0,ticking=false;const cal=$('calendarWrap');
- cal.addEventListener('scroll',()=>{if(ticking)return;ticking=true;requestAnimationFrame(()=>{ticking=false;const top=cal.scrollTop,up=top<lastTop;lastTop=top;if(top+cal.clientHeight>=cal.scrollHeight-600)shiftCalendar(1);else if(up&&top<320)shiftCalendar(-1);lastTop=cal.scrollTop})},{passive:true});
- // Đang ở đầu lịch mà lăn chuột lên: không có sự kiện scroll → tự nạp tuần trước.
- cal.addEventListener('wheel',e=>{if(e.deltaY<0&&cal.scrollTop<=2)shiftCalendar(-1)},{passive:true});}
+/* ---- cuộn lịch (v2.6.3) ---- */
+function calViewTop(){const cal=$('calendarWrap');return cal.getBoundingClientRect().top+($('dayHeads')?.offsetHeight||0)}
+/** Neo = tuần đầu tiên còn thấy được + khoảng lệch của nó so với mép trên vùng nhìn (dưới hàng tên thứ). */
+function calAnchor(){const top=calViewTop();for(const b of $('days').querySelectorAll('.week-block')){const r=b.getBoundingClientRect();if(r.bottom>top+1)return{mon:b.dataset.weekMon,off:r.top-top}}return null}
+function calBlock(mon){return mon?$('days').querySelector(`.week-block[data-week-mon="${mon}"]`):null}
+function calRestore(a){if(!a)return;const b=calBlock(a.mon);if(!b)return;const d=(b.getBoundingClientRect().top-calViewTop())-a.off;if(Math.abs(d)>=1)$('calendarWrap').scrollTop+=d}
+function calScrollToMon(mon){const b=calBlock(mon);if(b)calRestore({mon,off:0})}
+/** Dời cửa sổ: dir>0 thêm CAL_STEP tuần phía dưới, dir<0 phía trên (cắt bớt đầu kia nếu quá CAL_MAX_WEEKS); tuần đang nhìn đứng yên. */
+function shiftCalendar(dir){if(loadingMore)return false;loadingMore=true;try{pinWindow();if(dir>0){visibleWeekCount+=CAL_STEP;if(visibleWeekCount>CAL_MAX_WEEKS){winStartMon=addDaysYmd(winStartMon,(visibleWeekCount-CAL_MAX_WEEKS)*7);visibleWeekCount=CAL_MAX_WEEKS}}else{winStartMon=addDaysYmd(winStartMon,-CAL_STEP*7);visibleWeekCount=Math.min(CAL_MAX_WEEKS,visibleWeekCount+CAL_STEP)}render()}finally{loadingMore=false}return true}
+/** Phần tử con (giữa target và vùng lịch) còn cuộn được theo chiều dy → để nó tự cuộn. */
+function innerCanScroll(el,cal,dy){for(let n=el;n&&n!==cal;n=n.parentElement){if(n.scrollHeight>n.clientHeight+1){const oy=getComputedStyle(n).overflowY;if(oy==='auto'||oy==='scroll'){if(dy<0&&n.scrollTop>0)return true;if(dy>0&&n.scrollTop+n.clientHeight<n.scrollHeight-1)return true}}}return false}
+{const cal=$('calendarWrap');let settle=null;
+ const room=()=>Math.max(700,cal.clientHeight*1.5);
+ const maintain=()=>{if(loadingMore||cal.offsetParent===null)return;if(cal.scrollTop<room())shiftCalendar(-1);else if(cal.scrollHeight-cal.scrollTop-cal.clientHeight<room())shiftCalendar(1)};
+ // Nạp thêm khi cuộn DỪNG (120 ms) — không ghi scrollTop giữa lúc trình duyệt đang cuộn mượt.
+ cal.addEventListener('scroll',()=>{clearTimeout(settle);settle=setTimeout(maintain,120)},{passive:true});
+ // Lăn chuột / bàn di khi đã chạm mép: không có gì để cuộn → nạp ngay rồi áp phần lăn đó, để luôn thấy chuyển động.
+ cal.addEventListener('wheel',e=>{if(e.ctrlKey||!e.deltaY)return;const dy=e.deltaMode===1?e.deltaY*40:e.deltaMode===2?e.deltaY*cal.clientHeight:e.deltaY;if(innerCanScroll(e.target,cal,dy))return;const atTop=cal.scrollTop<=1,atBottom=cal.scrollTop+cal.clientHeight>=cal.scrollHeight-1;if((dy<0&&atTop)||(dy>0&&atBottom)){e.preventDefault();if(shiftCalendar(dy<0?-1:1))cal.scrollTop+=dy}},{passive:false});
+ // Bấm dải ▲ / ▼ ở đầu / cuối lịch (phương án dự phòng).
+ $('days').addEventListener('click',e=>{const s=e.target.closest('.load-sentinel');if(!s)return;const up=s.classList.contains('load-top');const a=calAnchor();shiftCalendar(up?-1:1);if(up&&a){const mon=addDaysYmd(a.mon,-CAL_STEP*7);calScrollToMon(calBlock(mon)?mon:winMons[0])}});}
 
 function initEnvironment(){if(!window.FileReader){showSupport('bad','Trình duyệt không hỗ trợ FileReader.');return}if(!window.RunPlanXLSX){showSupport('bad','Bộ đọc XLSX nội bộ không tải được.');return}if(typeof DecompressionStream==='undefined'){showSupport('bad','Trình duyệt quá cũ để đọc XLSX offline.');return}const st=T17Platform.status;if(T17Platform.isDesktop){showSupport('ok','Dữ liệu lưu thành file tại: '+st.dataDir+' (tự sao lưu mỗi ngày trong thư mục backups).')}else if(location.protocol==='file:')showSupport('warn','Bản web: dữ liệu lưu trong trình duyệt (localStorage, giới hạn ~5 MB). Dùng bản .exe để lưu ra file, hoặc Sao lưu JSON định kỳ.');else if(location.protocol==='https:')showSupport('ok','Đang chạy qua HTTPS. Dữ liệu được lưu cục bộ trên trình duyệt này.')}
 let analyticsViewActive=false;
 function switchView(view){
  logViewActive=view==='log';analyticsViewActive=view==='analytics';
+ if(view!=='calendar'&&shellEl.style.display!=='none'){const a=calAnchor();if(a)calSavedAnchor=a}
  shellEl.style.display=view==='calendar'?'':'none';
+ if(view==='calendar'&&calSavedAnchor){calRestore(calSavedAnchor);calSavedAnchor=null}
  logView.style.display=logViewActive?'flex':'none';
  $('analyticsView').style.display=analyticsViewActive?'flex':'none';
  tabCalendar.classList.toggle('active',view==='calendar');tabLog.classList.toggle('active',logViewActive);$('tabAnalytics').classList.toggle('active',analyticsViewActive);
@@ -766,7 +787,7 @@ async function boot(){
  if(raw&&(!raw.schemaVersion||raw.schemaVersion<T17Legacy.SCHEMA_VERSION||report.legacyDaysConverted||report.weeksRealigned||report.idsFixed))saveDb();
  else if(!raw)saveDb();
  T17Analytics.init();T17Profile.init();T17FitnessUI.init();T17BodyUI.init();T17EnergyUI.init();T17UserUI.init();T17UserUI.syncName();
- currentWeek=findCurrentWeek();render();initEnvironment();
+ currentWeek=findCurrentWeek();navigateCalendar();initEnvironment();
  booted=true;if(warnings.length)showSupport('warn',warnings.join(' '));else checkStorage();
  if(loadError)showSupport('bad','Không mở được kho dữ liệu: '+loadError+'. Dữ liệu tạm thời chỉ nằm trong phiên này — hãy Sao lưu JSON.');
  if(raw&&T17Platform.status.loadedFrom==='webview-localStorage')toast('Đã chuyển dữ liệu cũ sang file: '+T17Legacy.describeReport(report));

@@ -8,7 +8,7 @@ function fitRound(x,d=2){return Math.round((+x||0)*10**d)/10**d}
 function fitClock(sec){const n=Math.round(sec||0);return n>=3600?`${Math.floor(n/3600)}:${String(Math.floor((n%3600)/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`:`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
 function fitPace(seconds,metres){return seconds>0&&metres>0?secToPace(seconds*1000/metres):'—'}
 function fitLocalDate(fit){if(!fit.startTime)return ymd(new Date());const d=new Date(fit.startTime);if(Number.isFinite(fit.zoneOffsetSeconds)){return new Date(d.getTime()+fit.zoneOffsetSeconds*1000).toISOString().slice(0,10)}return ymd(d)}
-function fitDateTime(fit){if(!fit.startTime)return 'Không rõ';const d=new Date(fit.startTime);if(Number.isFinite(fit.zoneOffsetSeconds)){const local=new Date(d.getTime()+fit.zoneOffsetSeconds*1000).toISOString();const off=fit.zoneOffsetSeconds/3600;return `${local.slice(8,10)}/${local.slice(5,7)}/${local.slice(0,4)} ${local.slice(11,16)} (UTC${off>=0?'+':''}${off})`}return d.toLocaleString('vi-VN')+' (giờ máy)'}
+function fitDateTime(fit){if(!fit.startTime)return 'Không rõ';const d=new Date(fit.startTime);if(Number.isFinite(fit.zoneOffsetSeconds)){const local=new Date(d.getTime()+fit.zoneOffsetSeconds*1000).toISOString();const off=fit.zoneOffsetSeconds/3600;return `${local.slice(8,10)}/${local.slice(5,7)}/${local.slice(0,4)} ${local.slice(11,16)} (UTC${off>=0?'+':''}${off})`}return T17Core.formatDmyTime(d)+' (giờ máy)'}
 function fitAllWorkouts(){const out=[];for(const w of db.weeks||[])for(const d of w.days||[])for(const item of d.workouts||[])out.push({date:d.date,item});return out}
 function fitNum(v){return typeof v==='number'&&Number.isFinite(v)?v:null}
 function fitAvg(arr){let s=0,n=0;for(const v of arr){if(fitNum(v)!=null){s+=v;n++}}return n?s/n:null}
@@ -99,7 +99,7 @@ function fitShowSavedDashboard(item){
  details.hidden=!exists;banner.hidden=!exists;details.open=!!(exists&&ins);
  modal.querySelector('.actual-sheet')?.classList.toggle('with-fit-data',exists);
  if(!exists)return;
- const txt=[info.filename,info.startTime?new Date(info.startTime).toLocaleString('vi-VN'):'',info.lapCount!=null?info.lapCount+' laps':'',info.recordCount!=null?info.recordCount+' records':''].filter(Boolean).join(' · ');
+ const txt=[info.filename,info.startTime?T17Core.formatDmyTime(new Date(info.startTime)):'',info.lapCount!=null?info.lapCount+' laps':'',info.recordCount!=null?info.recordCount+' records':''].filter(Boolean).join(' · ');
  const sectionPlans=actualSectionPlan(item),sectionFilled=(item.actual?.segments||[]).filter(x=>+x.actualMinutes>0||+x.actualKm>0).length;
  $('fitSavedBannerMeta').textContent=(txt||'Đã nhập kết quả FIT')+(sectionPlans.length&&!sectionFilled?' · Chưa ghép section: nhấn ↻ Ghép section từ FIT để bổ sung.':'');$('fitSavedMeta').textContent='Nguồn Garmin FIT · '+(txt||'Không rõ tên tệp')+' · Màn hình này đọc dữ liệu đã lưu trong RunPlan, không yêu cầu import lại.';
  if(!ins){warn.hidden=false;warn.textContent='Hoạt động đã được nhập từ FIT bằng phiên bản cũ nhưng chưa lưu biểu đồ nâng cao. Kết quả tổng vẫn còn; muốn có đầy đủ biểu đồ cho buổi này cần bổ sung lại từ tệp FIT gốc.';content.hidden=true;return}

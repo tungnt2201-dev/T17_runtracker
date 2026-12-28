@@ -64,21 +64,51 @@ test('hộp “Copy”: gõ 12/09/2026 chỉ sinh ĐÚNG MỘT ngày; sửa tron
   assert.deepEqual(errors, []);
 });
 
-test('lịch: cửa sổ tối đa 12 tuần; cuộn lên nạp tuần trước, cuộn xuống dời cửa sổ (không vẽ dồn mãi)', async () => {
+test('lịch: mở app nạp sẵn 4 tuần trước; cửa sổ ≤ 16 tuần liên tiếp; vẽ lại sau khi sửa GIỮ cửa sổ; ‹ › Hôm nay điều hướng', async () => {
   const { w, doc, errors } = open('dist/web/T17_runtracker.html'); await wait(300);
-  const mons = () => [...doc.querySelectorAll('#days .week-block')].map(b => w.eval(`weekMon(${b.dataset.weekIndex})`));
-  const m0 = mons(); assert.equal(m0.length, 6);
-  w.eval('shiftCalendar(-1)'); await wait(40);
-  let m = mons(); assert.equal(m.length, 10); assert.equal(m[4], m0[0], 'tuần đầu cũ vẫn trong cửa sổ, 4 tuần trước được thêm phía trên');
-  for (let i = 0; i < 6; i++) { w.eval('shiftCalendar(1)'); await wait(40); }
-  m = mons(); assert.equal(m.length, 12, 'không quá 12 tuần');
+  const mons = () => [...doc.querySelectorAll('#days .week-block')].map(b => b.dataset.weekMon);
+  const today = w.eval('T17Core.mondayYmd(T17Core.ymd(new Date()))');
+  const m0 = mons(); assert.equal(m0.length, 12); assert.equal(m0.indexOf(today), 4, '4 tuần trước tuần hiện tại đã có sẵn');
+  w.eval('shiftCalendar(-1)'); let m = mons(); assert.equal(m.length, 16); assert.equal(m[4], m0[0]);
+  w.eval('shiftCalendar(-1)'); m = mons(); assert.equal(m.length, 16, 'không quá 16 tuần'); assert.equal(m[0], w.eval(`T17Core.addDaysYmd(${JSON.stringify(m0[0])},-56)`));
+  for (let i = 0; i < 5; i++) w.eval('shiftCalendar(1)');
+  m = mons(); assert.equal(m.length, 16);
   for (let i = 1; i < m.length; i++) assert.equal(w.eval(`T17Core.addDaysYmd(${JSON.stringify(m[i - 1])},7)`), m[i], 'các tuần liên tiếp');
-  assert.ok(m[0] > m0[0]);
-  // sửa một bài (preserveScroll) → giữ nguyên cửa sổ
+  for (const x of m) assert.equal(new Date(x + 'T12:00:00Z').getUTCDay(), 1, 'mỗi tuần bắt đầu thứ Hai');
+  // sửa/tạo/xoá (render thường, có hoặc không preserveScroll) → giữ nguyên cửa sổ
+  w.eval('render()'); assert.deepEqual(mons(), m);
   w.eval('render({preserveScroll:true})'); assert.deepEqual(mons(), m);
-  // nút "Hôm nay" → về tuần hiện tại
-  doc.getElementById('todayBtn').click(); await wait(20);
-  assert.equal(mons().length, 6);
+  // dải ▲ bấm được
+  const top = doc.querySelector('#days .load-top'); assert.equal(top.tagName, 'BUTTON'); top.click();
+  assert.equal(mons()[0], w.eval(`T17Core.addDaysYmd(${JSON.stringify(m[0])},-28)`));
+  // nút "Hôm nay" / ‹ / ›
+  doc.getElementById('todayBtn').click(); assert.equal(mons().indexOf(today), 4);
+  doc.getElementById('prevWeek').click(); assert.equal(mons()[4], w.eval(`T17Core.addDaysYmd(${JSON.stringify(today)},-7)`));
+  doc.getElementById('nextWeek').click(); doc.getElementById('nextWeek').click(); assert.equal(mons()[4], w.eval(`T17Core.addDaysYmd(${JSON.stringify(today)},7)`));
+  // fmtDate luôn dd/mm/yyyy, không phụ thuộc vùng
+  assert.equal(w.eval('fmtDate("2027-01-24")'), '24/01/2027'); assert.equal(w.eval('fmtDate("2027-01-24",true)'), '24/01');
+  assert.deepEqual(errors, []);
+});
+
+test('ô ngày: ngày không có thật bị từ chối và chặn gửi form; bảng lịch tự vẽ chọn được ngày', async () => {
+  const { w, doc, errors } = open('dist/web/T17_runtracker.html'); await wait(300);
+  const n = doc.getElementById('builderDate'), t = n._t17Text;
+  n.value = '2026-12-28';
+  for (const [s, ok] of [['31/04/2027', false], ['29/02/2027', false], ['29/02/2028', true], ['24/01/2027', true]]) {
+    t.value = ''; typeInto(w, t, s.replace(/\//g, '')); t.dispatchEvent(new w.Event('blur'));
+    assert.equal(t.validity.valid, ok, s); assert.equal(t.classList.contains('invalid'), !ok, s);
+    if (ok) assert.equal(n.value, s.split('/').reverse().join('-'));
+  }
+  w.T17DateInput.openPicker(n);
+  const cal = doc.querySelector('.t17-cal'); assert.ok(cal); assert.equal(cal.querySelector('.t17-cal-head b').textContent, 'Tháng 01/2027');
+  assert.equal(cal.querySelectorAll('.t17-cal-dow span')[0].textContent, 'T2');
+  cal.querySelector('[data-nav="-12"]').click(); assert.equal(doc.querySelector('.t17-cal-head b').textContent, 'Tháng 01/2026');
+  doc.querySelector('.t17-cal-grid [data-v="2026-01-31"]').click();
+  assert.equal(n.value, '2026-01-31'); assert.equal(t.value, '31/01/2026'); assert.equal(doc.querySelector('.t17-cal'), null);
+  // min/max được tôn trọng
+  n.max = '2026-02-10'; w.T17DateInput.openPicker(n); assert.ok(doc.querySelector('.t17-cal-grid [data-v="2026-01-31"]'));
+  doc.querySelector('.t17-cal [data-nav="1"]').click(); assert.equal(doc.querySelector('.t17-cal-grid [data-v="2026-02-11"]').disabled, true);
+  w.T17DateInput.closePicker();
   assert.deepEqual(errors, []);
 });
 

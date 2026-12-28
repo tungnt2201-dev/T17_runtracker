@@ -1,6 +1,6 @@
 {
   "name": "t17-runtracker",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "private": true,
   "description": "T17 RunTracker — lập kế hoạch & theo dõi chạy bộ, đọc Garmin FIT offline. Bản Windows portable (Neutralino) + bản HTML một file.",
   "license": "UNLICENSED",
@@ -12,6 +12,7 @@
     "exe": "npm run build && neu update && neu build --release --embed-resources && node scripts/package-win.mjs",
     "compat": "node scripts/compat-matrix.mjs",
     "perf": "npm run build && node scripts/perf.mjs",
+    "qa:browser": "npm run build && node scripts/qa-browser.js",
     "e2e:exe": "node scripts/e2e-exe.mjs"
   },
   "devDependencies": {

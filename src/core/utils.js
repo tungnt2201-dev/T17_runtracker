@@ -109,6 +109,8 @@ function parseDmy(text) {
   if (D > new Date(Date.UTC(Y, M, 0)).getUTCDate()) return '';
   return `${Y}-${String(M).padStart(2, '0')}-${String(D).padStart(2, '0')}`;
 }
+/** Date (giờ máy) → "28/12/2026 07:05"; Date sai → ''. */
+function formatDmyTime(d) { if (!(d instanceof Date) || !Number.isFinite(d.getTime())) return ''; return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
 /** Định dạng dần khi gõ: chỉ giữ số, tự chèn "/" sau ngày và tháng (dd/mm/yyyy), phần thừa dồn sang ô sau, tối đa 10 ký tự. */
 function maskDmy(raw) {
   const src = String(raw ?? '').replace(/[.\-\s]/g, '/').replace(/[^\d/]/g, '');
@@ -127,7 +129,7 @@ function maskDmy(raw) {
   return out.slice(0, 10);
 }
 
-const api = { LS_LIMIT_CHARS, LS_WARN_CHARS, storageAdvice, DAYS, cleanDescription, genId, hasWorkoutContent, norm, ymd, isYmd, formatDmy, parseDmy, maskDmy, excelYmd, pace, parseDurationInput, formatDurationClock, samePlanRecord, numVN, paceToSec, secToPace, clamp, stepEstimate, flattenStructuredSegments, segmentHeight, parseYmdLocal, addDaysYmd, mondayYmd, isoWeekNumber, blankDay, deepClone, stepTargetsText, stepText, smartNum, descriptionOf, totalsOf };
+const api = { LS_LIMIT_CHARS, LS_WARN_CHARS, storageAdvice, DAYS, cleanDescription, genId, hasWorkoutContent, norm, ymd, isYmd, formatDmy, formatDmyTime, parseDmy, maskDmy, excelYmd, pace, parseDurationInput, formatDurationClock, samePlanRecord, numVN, paceToSec, secToPace, clamp, stepEstimate, flattenStructuredSegments, segmentHeight, parseYmdLocal, addDaysYmd, mondayYmd, isoWeekNumber, blankDay, deepClone, stepTargetsText, stepText, smartNum, descriptionOf, totalsOf };
 root.T17Core = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

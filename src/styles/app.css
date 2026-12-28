@@ -323,3 +323,25 @@ body.fx-dragging-ex #libraryModal{opacity:.15;transition:opacity .15s}
 .t17-date .t17-date-pick:hover{opacity:1}
 .t17-date .t17-date-text{padding-right:30px!important}
 .t17-date .t17-date-native{position:absolute!important;left:0;bottom:0;width:1px!important;height:1px!important;min-width:0!important;padding:0!important;margin:0!important;border:0!important;opacity:0;pointer-events:none}
+/* v2.6.3: dải nạp tuần trước / sau bấm được */
+button.load-sentinel{display:flex;width:100%;border:0;border-top:1px dashed #d7dde5;font:inherit;font-size:10px;cursor:pointer}
+button.load-sentinel.load-top{border-top:0;border-bottom:1px dashed #d7dde5}
+button.load-sentinel:hover{background:#eef4ff;color:#245cae}
+.calendar-wrap{overflow-anchor:none}
+/* v2.6.3: bảng lịch chọn ngày tiếng Việt (src/app/date-input.js) — không phụ thuộc vùng của Windows */
+.t17-cal{position:fixed;z-index:100000;width:252px;background:#fff;border:1px solid #cfd8e4;border-radius:10px;box-shadow:0 12px 36px rgba(12,31,63,.22);padding:8px;font-size:12px;color:#273348;user-select:none}
+.t17-cal-head{display:flex;align-items:center;gap:2px;margin-bottom:6px}
+.t17-cal-head b{flex:1;text-align:center;font-size:13px}
+.t17-cal button{font:inherit;border:0;background:transparent;border-radius:6px;cursor:pointer;color:inherit;padding:0}
+.t17-cal-head button{width:26px;height:26px;font-size:15px;color:#526071}
+.t17-cal-head button:hover,.t17-cal-grid button:hover:not(:disabled),.t17-cal-foot button:hover:not(:disabled){background:#eef4ff;color:#245cae}
+.t17-cal-dow,.t17-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.t17-cal-dow span{font-size:10px;font-weight:800;color:#8b95a4;padding:2px 0}
+.t17-cal-dow span:last-child{color:#c0504d}
+.t17-cal-grid button{height:30px;font-variant-numeric:tabular-nums}
+.t17-cal-grid button.today{box-shadow:inset 0 0 0 1px #6f97d8;font-weight:800}
+.t17-cal-grid button.sel{background:#2f6fd0!important;color:#fff!important;font-weight:800}
+.t17-cal-grid button:disabled{color:#c9cfd8;cursor:default}
+.t17-cal-foot{display:flex;justify-content:space-between;margin-top:6px;border-top:1px solid #eef1f5;padding-top:6px}
+.t17-cal-foot button{padding:4px 8px;font-weight:700;color:#245cae}
+.t17-cal-foot button[data-close]{color:#6b7685}

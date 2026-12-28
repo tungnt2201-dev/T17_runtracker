@@ -68,3 +68,8 @@ test('ngày dd/mm/yyyy: formatDmy / parseDmy / maskDmy', () => {
   assert.equal(C.maskDmy('9/'), '09/'); assert.equal(C.maskDmy('12/9/'), '12/09/'); assert.equal(C.maskDmy('12/09/20261'), '12/09/2026');
   assert.equal(C.maskDmy('ab12x0'), '12/0');
 });
+
+test('formatDmyTime: dd/mm/yyyy HH:mm theo giờ máy', () => {
+  assert.equal(C.formatDmyTime(new Date(2026, 11, 31, 23, 5)), '31/12/2026 23:05');
+  assert.equal(C.formatDmyTime(new Date('x')), ''); assert.equal(C.formatDmyTime(null), '');
+});

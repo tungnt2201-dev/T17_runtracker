@@ -73,7 +73,7 @@ test('Fitness end-to-end (web): thư viện → giao bài → thẻ lịch → n
 
   // --- Thẻ lịch ---
   doc.getElementById('closeLibrary').click();
-  w.eval(`currentWeek=db.weeks.findIndex(x=>x.days[0].date==='${MON}');render()`);
+  w.eval(`currentWeek=db.weeks.findIndex(x=>x.days[0].date==='${MON}');navigateCalendar()`); // v2.6.3: render() thường giữ cửa sổ đang xem; điều hướng tới tuần thì dùng navigateCalendar()
   const cards = doc.querySelectorAll('.workout-card.fitness');
   assert.ok(cards.length >= 4);
   assert.equal(cards[0].querySelector('.sport-icon').textContent, '🏋');
